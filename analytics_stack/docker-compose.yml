@@ -1,0 +1,73 @@
+# =============================================================================
+# ANALYTICS STACK for a Digital Twin Project (Polling Architecture)
+# =============================================================================
+#
+# This stack includes:
+#   1. TimescaleDB: A powerful time-series database (based on PostgreSQL) to
+#      store all historical sensor data.
+#   2. Grafana: A leading open-source dashboard tool to visualize the
+#      data stored in TimescaleDB.
+#
+# This stack does NOT include a message broker (like RabbitMQ) and is
+# designed to be used with the 'ditto_poller.py' script.
+#
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Service 1: The Historical Database (The "Memory")
+  # ---------------------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:latest-pg17
+    container_name: analytics-timescaledb
+    restart: always # Ensures the database restarts automatically if it crashes or the server reboots.
+    ports:
+      # Maps the host's port 5432 to the container's port 5432.
+      # This allows your Python script (running on the host) to connect to the database.
+      - "5432:5432"
+    environment:
+      # Set the credentials for your database. The Python script will use these.
+      - POSTGRES_DB=sensordata
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=yourstrongpassword # IMPORTANT: Change this in a real project!
+    volumes:
+      # Persists the database data on your host machine. This is CRITICAL.
+      # Without this, you would lose all your data every time you restart the container.
+      - timescaledb_data:/var/lib/postgresql/data
+    healthcheck:
+      # Docker will periodically check if the database is ready to accept connections.
+      # This is used by Grafana to know when it's safe to start.
+      test: ["CMD-SHELL", "pg_isready -U admin -d sensordata"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Service 2: The Visualization Dashboard (The "Eyes")
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: analytics-grafana
+    restart: always
+    ports:
+      # Exposes the Grafana web interface on port 3000.
+      - "3000:3000"
+    environment:
+      # Sets the default admin user and password for Grafana.
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=grafanapassword
+    volumes:
+      # Persists all your dashboards, data source configurations, and settings.
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      # This tells Grafana to wait until the 'timescaledb' service reports a healthy status.
+      # This prevents Grafana from starting and failing before the database is ready.
+      timescaledb:
+        condition: service_healthy
+
+# -----------------------------------------------------------------------------
+# Named volumes to ensure data is not lost when containers are removed.
+# -----------------------------------------------------------------------------
+volumes:
+  timescaledb_data: {}
+  grafana_data: {}
